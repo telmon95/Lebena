@@ -6,6 +6,7 @@ import Game, { Flick, Player } from './Game'
 import { view } from './input'
 import { audio, unlock } from './sound'
 import Scenery from './Scenery'
+import { track } from './stats'
 
 type Point = { x: number; y: number; t: number }
 
@@ -112,6 +113,7 @@ export default function App() {
     if (!s) return
     const { dx, dz } = toGround(s.dx, s.dy)
     flick.current = { dx, dz, speed: s.speed, lift: throwOn && opening, spin: close ? spin : 0 }
+    track('game-click', 'Player flicked a marble')
   }
 
   function chooseSpin(v: number) { view.spin = v; setSpin(v) }
@@ -122,13 +124,26 @@ export default function App() {
     setMoving(true)
     setNote('')
     setShots(s => s.map((n, i) => i === turn ? n + 1 : n))
+    track(cpu && turn === 1 ? 'shot-cpu' : 'shot-player', cpu && turn === 1 ? 'Computer shot' : 'Player shot')
   }
 
   function onStopped(scored: boolean, closest: number) {
     setMoving(false)
     setThrowOn(false)
     chooseSpin(0)
-    const win = (i: number) => { setWinner(players[i].name); setLebena(shots[i] === 1) }
+    if (scored) track('score', 'Marble scored')
+    const finish = (kind: 'win' | 'draw' | 'lebena') => {
+      track('match-complete', 'Match finished')
+      track(`match-${kind}`, kind === 'draw' ? 'Match ended in a draw' : kind === 'lebena' ? 'Match won on the first shot' : 'Match won')
+      if (cpu) track(`match-complete-cpu-${difficulty ?? 'medium'}`, 'Computer match finished')
+      else track('match-complete-two', 'Two-player match finished')
+    }
+    const win = (i: number) => {
+      setWinner(players[i].name)
+      const first = shots[i] === 1
+      setLebena(first)
+      finish(first ? 'lebena' : 'win')
+    }
     const next = (turn + 1) % players.length
 
     if (shots.every(n => n <= 1)) { // opening round: everyone gets a first shot
@@ -138,7 +153,7 @@ export default function App() {
           setNote(`LEBENA! ${players[turn].name} scored. ${players[next].name} still gets a shot`)
         }
         setTurn(next)
-      } else if (scored && opener !== null) setDraw(true)
+      } else if (scored && opener !== null) { setDraw(true); finish('draw') }
       else if (scored) win(turn)
       else if (opener !== null) win(opener)
       else {
@@ -161,6 +176,7 @@ export default function App() {
 
   function startMatch(vsCpu: boolean) {
     unlock()
+    track(vsCpu ? 'click-play-computer' : 'click-two-players', vsCpu ? 'Clicked Play computer' : 'Clicked Two players')
     setCpu(vsCpu)
     setDifficulty(null)
     setChosen([])
@@ -170,6 +186,8 @@ export default function App() {
   function askLeave() { setLeaving(true) }
 
   function goHome() {
+    if (started && chosen.length === 2 && !winner && !draw)
+      track('match-leave', 'Left a match before it finished')
     restart()
     setHelp(false)
     setLeaving(false)
@@ -185,10 +203,24 @@ export default function App() {
       if (chosen.length) return
       const other = MARBLES.findIndex((_, j) => j !== i)
       setChosen([i, other < 0 ? 0 : other])
+      track('match-start', 'Match started')
+      track(`match-start-cpu-${difficulty ?? 'medium'}`, 'Computer match started')
       return
     }
     if (chosen.length >= 2) return
-    setChosen(c => [...c, i])
+    setChosen(c => {
+      const next = [...c, i]
+      if (next.length === 2) {
+        track('match-start', 'Match started')
+        track('match-start-two', 'Two-player match started')
+      }
+      return next
+    })
+  }
+
+  function pickLevel(level: Difficulty) {
+    track(`difficulty-${level}`, `Chose ${level} computer`)
+    setDifficulty(level)
   }
 
   async function fullScreen() {
@@ -245,32 +277,32 @@ export default function App() {
         <button onClick={() => setView(!top)}>{top ? 'Play view' : 'Top view'}</button>
         <button onClick={fullScreen}>Full screen</button>
         <button onClick={() => { audio.muted = !muted; setMuted(!muted); unlock() }}>{muted ? '🔇' : '🔊'}</button>
-        <button onClick={() => setHelp(true)}>Help</button>
+        <button onClick={() => { track('click-help', 'Opened help'); setHelp(true) }}>Help</button>
       </div>
       <p>{note || (moving ? '' : cpuTurn ? 'Computer is aiming…' : 'Flick from your marble · drag to look around')}</p>
       <div>
         {opening && !moving && !winner && !draw &&
           <button className={throwOn ? 'on' : ''} onClick={() => setThrowOn(v => !v)}>Throw {throwOn ? 'on' : 'off'}</button>}
-        <button onClick={restart}>Restart</button>
+        <button onClick={() => { track('click-restart', 'Restarted a match'); restart() }}>Restart</button>
         {started && <button onClick={askLeave}>Start page</button>}
       </div>
     </footer>
 
     {!started && <section className="start">
       <h1>LEBENA</h1>
-      <h2>The game we grew up playing</h2>
-      <p>Flick from your marble and get it through the gate. Play a friend on this phone, or play the computer.</p>
+      <h2>The games that shaped us deserve to live on.</h2>
+      <p>A digital home for Di'ali, the marble game many of us grew up playing outdoors. Flick from your marble and send it through the gate. Play a friend on this phone, or play the computer.</p>
       <button onClick={() => startMatch(false)}>Two players</button>
       <button onClick={() => startMatch(true)}>Play computer</button>
-      <button className="help-link" onClick={() => setHelp(true)}>How to play</button>
+      <button className="help-link" onClick={() => { track('click-help', 'Opened help'); setHelp(true) }}>How to play</button>
     </section>}
 
     {pickingLevel && !help && <section className="start pick">
       <h2>How hard should the computer play?</h2>
       <p>Easy misses often. Hard still aims well, but it can miss.</p>
-      <button onClick={() => setDifficulty('easy')}>Easy</button>
-      <button onClick={() => setDifficulty('medium')}>Medium</button>
-      <button onClick={() => setDifficulty('hard')}>Hard</button>
+      <button onClick={() => pickLevel('easy')}>Easy</button>
+      <button onClick={() => pickLevel('medium')}>Medium</button>
+      <button onClick={() => pickLevel('hard')}>Hard</button>
       <button className="help-link" onClick={askLeave}>Start page</button>
     </section>}
 
@@ -290,6 +322,7 @@ export default function App() {
     {help && <section className="help">
       <h1>How to play</h1>
       <ul>
+        <li>Lebena brings Di'ali to the phone. The game is the same childhood contest: flick a marble through a brick gate, with friends, outdoors, and a little friendly rivalry.</li>
         <li>Choose Two players on one phone, or Play computer. Against the computer, pick Easy, Medium, or Hard. Easy misses often. Hard aims and keeps playing through the match. Each side uses a different marble. You start, then turns alternate. If the computer is closer after the opening shots, it plays first.</li>
         <li>Flick: swipe starting on your marble. A faster swipe hits harder.</li>
         <li>Look around: drag anywhere else. Pinch to zoom. Use Top view to see the yard.</li>
@@ -306,14 +339,14 @@ export default function App() {
     {draw && <section>
       <h1>DRAW!</h1>
       <h2>You both scored. Play again for a winner.</h2>
-      <button onClick={restart}>Replay</button>
+      <button onClick={() => { track('click-play-again', 'Played again after a draw'); restart() }}>Replay</button>
       <button className="help-link" onClick={askLeave}>Start page</button>
     </section>}
 
     {winner && <section>
       {lebena && <h1>LEBENA!</h1>}
       <h2>{winner} wins</h2>
-      <button onClick={restart}>Play again</button>
+      <button onClick={() => { track('click-play-again', 'Played again after a win'); restart() }}>Play again</button>
       <button className="help-link" onClick={askLeave}>Start page</button>
     </section>}
 
