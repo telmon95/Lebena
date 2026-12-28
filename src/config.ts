@@ -20,7 +20,27 @@ export const C = {
   curve: 1.1,               // how sharply spin bends the path (radians per second)
   frontOnly: true,          // open rule: does a shot from the back count?
 }
-export const PLAYERS = [
-  { name: 'Blue', color: '#2878e8', startX: -0.22 },
-  { name: 'Red', color: '#e44b43', startX: 0.22 },
+export const SEATS = [-0.22, 0.22]
+export const MARBLES = [
+  { name: 'Blue', color: '#2878e8' },
+  { name: 'Red', color: '#e44b43' },
+  { name: 'Green', color: '#2f9e44' },
+  { name: 'Gold', color: '#d4a017' },
+  { name: 'Purple', color: '#8b4fd6' },
+  { name: 'Clear', color: '#cfefff' },
 ]
+export const PLAYERS = MARBLES.slice(0, 2).map((m, i) => ({ ...m, startX: SEATS[i] }))
+export type Difficulty = 'easy' | 'medium' | 'hard'
+// Easy misses and mis-hits often. Hard aims, powers, and recovers through a full match.
+export const CPU_AIM: Record<Difficulty, {
+  miss: number
+  wobble: number
+  wide: number
+  powerMin: number
+  powerMax: number
+  spin: boolean
+}> = {
+  easy: { miss: 0.85, wobble: 0.18, wide: 1.1, powerMin: 0.42, powerMax: 0.85, spin: false },
+  medium: { miss: 0.42, wobble: 0.08, wide: 0.55, powerMin: 0.8, powerMax: 1.05, spin: false },
+  hard: { miss: 0.08, wobble: 0.03, wide: 0.28, powerMin: 0.94, powerMax: 1.02, spin: true },
+}

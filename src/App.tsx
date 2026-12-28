@@ -1,8 +1,8 @@
 import { Canvas } from '@react-three/fiber'
 import { Suspense, useRef, useState } from 'react'
 import { ACESFilmicToneMapping } from 'three'
-import { C, PLAYERS } from './config'
-import Game, { Flick } from './Game'
+import { C, Difficulty, MARBLES, SEATS } from './config'
+import Game, { Flick, Player } from './Game'
 import { view } from './input'
 import { audio, unlock } from './sound'
 import Scenery from './Scenery'
@@ -12,6 +12,11 @@ type Point = { x: number; y: number; t: number }
 export default function App() {
   const [match, setMatch] = useState(0)
   const [started, setStarted] = useState(false)
+  const [help, setHelp] = useState(false)
+  const [chosen, setChosen] = useState<number[]>([])
+  const [cpu, setCpu] = useState(false)
+  const [difficulty, setDifficulty] = useState<Difficulty | null>(null)
+  const [leaving, setLeaving] = useState(false)
   const [muted, setMuted] = useState(false)
   const [turn, setTurn] = useState(0)
   const [shots, setShots] = useState([0, 0])
@@ -30,6 +35,10 @@ export default function App() {
   const pointers = useRef(new Map<number, Point>())
   const gesture = useRef<{ id: number; shooting: boolean; trail: Point[] } | null>(null)
   const opening = shots[turn] === 0
+  const players: Player[] = [0, 1].map(i => ({ ...(MARBLES[chosen[i] ?? i]), startX: SEATS[i] }))
+  const pickingLevel = started && cpu && !difficulty
+  const picking = started && (!cpu || !!difficulty) && chosen.length < (cpu ? 1 : 2)
+  const cpuTurn = cpu && turn === 1 && !moving && !winner && !draw && !help && !leaving
 
   function speedOf(trail: Point[], now: number) {
     // Finger speed over the last 90 ms of movement. Uses event times, so slow frames don't matter.
@@ -61,7 +70,7 @@ export default function App() {
     if (gesture.current) return
     // Start on your marble to flick; anywhere else turns the camera.
     const near = Math.hypot(p.x - view.marbleScreen.x, p.y - view.marbleScreen.y) < 70
-    gesture.current = { id: e.pointerId, shooting: near && !moving && !winner && !draw && !draw, trail: [p] }
+    gesture.current = { id: e.pointerId, shooting: near && !moving && !winner && !draw && !help && !picking && !pickingLevel && !cpuTurn && !leaving, trail: [p] }
   }
 
   function move(e: React.PointerEvent) {
@@ -119,14 +128,14 @@ export default function App() {
     setMoving(false)
     setThrowOn(false)
     chooseSpin(0)
-    const win = (i: number) => { setWinner(PLAYERS[i].name); setLebena(shots[i] === 1) }
-    const next = (turn + 1) % PLAYERS.length
+    const win = (i: number) => { setWinner(players[i].name); setLebena(shots[i] === 1) }
+    const next = (turn + 1) % players.length
 
     if (shots.every(n => n <= 1)) { // opening round: everyone gets a first shot
       if (shots.some(n => n === 0)) {
         if (scored) {
           setOpener(turn)
-          setNote(`LEBENA! ${PLAYERS[turn].name} scored. ${PLAYERS[next].name} still gets a shot`)
+          setNote(`LEBENA! ${players[turn].name} scored. ${players[next].name} still gets a shot`)
         }
         setTurn(next)
       } else if (scored && opener !== null) setDraw(true)
@@ -135,7 +144,7 @@ export default function App() {
       else {
         // the marble closest to scoring plays first
         setTurn(closest)
-        setNote(`${PLAYERS[closest].name} is closer and plays first`)
+        setNote(`${players[closest].name} is closer and plays first`)
       }
     } else if (scored) win(turn)
     else setTurn(next)
@@ -150,6 +159,38 @@ export default function App() {
     setMatch(m => m + 1)
   }
 
+  function startMatch(vsCpu: boolean) {
+    unlock()
+    setCpu(vsCpu)
+    setDifficulty(null)
+    setChosen([])
+    setStarted(true)
+  }
+
+  function askLeave() { setLeaving(true) }
+
+  function goHome() {
+    restart()
+    setHelp(false)
+    setLeaving(false)
+    setChosen([])
+    setCpu(false)
+    setDifficulty(null)
+    setStarted(false)
+  }
+
+  function chooseMarble(i: number) {
+    if (chosen.includes(i)) return
+    if (cpu) {
+      if (chosen.length) return
+      const other = MARBLES.findIndex((_, j) => j !== i)
+      setChosen([i, other < 0 ? 0 : other])
+      return
+    }
+    if (chosen.length >= 2) return
+    setChosen(c => [...c, i])
+  }
+
   async function fullScreen() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen()
@@ -161,9 +202,9 @@ export default function App() {
   }
 
   const card = (i: number) =>
-    <div className={'card' + (turn === i && !winner ? ' active' : '')} style={{ borderColor: PLAYERS[i].color }}>
-      <i style={{ background: PLAYERS[i].color }} />
-      <div><b>{PLAYERS[i].name}</b><small>{shots[i]} shots</small></div>
+    <div className={'card' + (turn === i && !winner ? ' active' : '')} style={{ borderColor: players[i].color }}>
+      <i style={{ background: players[i].color }} />
+      <div><b>{players[i].name}</b><small>{shots[i]} shots</small></div>
     </div>
 
   return <main>
@@ -177,7 +218,7 @@ export default function App() {
           shadow-bias={-0.0004} shadow-normalBias={0.02} />
         <Scenery />
         <Suspense fallback={null}>
-          <Game key={match} turn={turn} flick={flick} onMoving={onMoving} onStopped={onStopped} onRange={c => { setClose(c); if (!c) chooseSpin(0) }} />
+          <Game key={match} turn={turn} players={players} cpu={cpu && chosen.length === 2} cpuPlay={cpuTurn && chosen.length === 2} difficulty={difficulty ?? 'medium'} flick={flick} onMoving={onMoving} onStopped={onStopped} onRange={c => { setClose(c); if (!c) chooseSpin(0) }} />
         </Suspense>
       </Canvas>
     </div>
@@ -186,7 +227,7 @@ export default function App() {
       {card(0)}
       <div className="banner">
         <b>LEBENA</b>
-        <small>{moving ? 'Rolling…' : `${PLAYERS[turn].name}'s turn`}</small>
+        <small>{moving ? 'Rolling…' : cpuTurn ? 'Computer is aiming…' : `${players[turn].name}'s turn`}</small>
       </div>
       {card(1)}
     </header>
@@ -204,32 +245,85 @@ export default function App() {
         <button onClick={() => setView(!top)}>{top ? 'Play view' : 'Top view'}</button>
         <button onClick={fullScreen}>Full screen</button>
         <button onClick={() => { audio.muted = !muted; setMuted(!muted); unlock() }}>{muted ? '🔇' : '🔊'}</button>
+        <button onClick={() => setHelp(true)}>Help</button>
       </div>
-      <p>{note || (moving ? '' : 'Flick from your marble · drag to look around')}</p>
+      <p>{note || (moving ? '' : cpuTurn ? 'Computer is aiming…' : 'Flick from your marble · drag to look around')}</p>
       <div>
         {opening && !moving && !winner && !draw &&
           <button className={throwOn ? 'on' : ''} onClick={() => setThrowOn(v => !v)}>Throw {throwOn ? 'on' : 'off'}</button>}
         <button onClick={restart}>Restart</button>
+        {started && <button onClick={askLeave}>Start page</button>}
       </div>
     </footer>
 
     {!started && <section className="start">
       <h1>LEBENA</h1>
       <h2>The game we grew up playing</h2>
-      <p>Two players, one phone. Flick from your marble and get it through the gate.</p>
-      <button onClick={() => { unlock(); setStarted(true) }}>Start game</button>
+      <p>Flick from your marble and get it through the gate. Play a friend on this phone, or play the computer.</p>
+      <button onClick={() => startMatch(false)}>Two players</button>
+      <button onClick={() => startMatch(true)}>Play computer</button>
+      <button className="help-link" onClick={() => setHelp(true)}>How to play</button>
+    </section>}
+
+    {pickingLevel && !help && <section className="start pick">
+      <h2>How hard should the computer play?</h2>
+      <p>Easy misses often. Hard still aims well, but it can miss.</p>
+      <button onClick={() => setDifficulty('easy')}>Easy</button>
+      <button onClick={() => setDifficulty('medium')}>Medium</button>
+      <button onClick={() => setDifficulty('hard')}>Hard</button>
+      <button className="help-link" onClick={askLeave}>Start page</button>
+    </section>}
+
+    {picking && !help && <section className="start pick">
+      <h2>{cpu ? 'Choose your marble' : chosen.length === 0 ? 'Player 1, choose your marble' : 'Player 2, choose your marble'}</h2>
+      <p>Each player needs a different marble.</p>
+      <div className="marbles">
+        {MARBLES.map((m, i) =>
+          <button key={m.name} disabled={chosen.includes(i)} className={chosen.includes(i) ? 'taken' : ''} onClick={() => chooseMarble(i)}>
+            <i style={{ background: m.color }} />
+            {m.name}
+          </button>)}
+      </div>
+      <button className="help-link" onClick={askLeave}>Start page</button>
+    </section>}
+
+    {help && <section className="help">
+      <h1>How to play</h1>
+      <ul>
+        <li>Choose Two players on one phone, or Play computer. Against the computer, pick Easy, Medium, or Hard. Easy misses often. Hard aims and keeps playing through the match. Each side uses a different marble. You start, then turns alternate. If the computer is closer after the opening shots, it plays first.</li>
+        <li>Flick: swipe starting on your marble. A faster swipe hits harder.</li>
+        <li>Look around: drag anywhere else. Pinch to zoom. Use Top view to see the yard.</li>
+        <li>Throw is only for the opening shot. It lifts the marble over the ground.</li>
+        <li>A full-power flick makes the marble jump.</li>
+        <li>Near the gate, Spin bends the shot left or right.</li>
+        <li>Score by sending your marble through the gap, under the top brick, from the front.</li>
+        <li>Both players get an opening shot. If both score, it is a draw. If only one scores on that first shot, that is LEBENA.</li>
+        <li>After the opening round, the first player to score wins.</li>
+      </ul>
+      <button onClick={() => setHelp(false)}>Close</button>
     </section>}
 
     {draw && <section>
       <h1>DRAW!</h1>
       <h2>You both scored. Play again for a winner.</h2>
       <button onClick={restart}>Replay</button>
+      <button className="help-link" onClick={askLeave}>Start page</button>
     </section>}
 
     {winner && <section>
       {lebena && <h1>LEBENA!</h1>}
       <h2>{winner} wins</h2>
       <button onClick={restart}>Play again</button>
+      <button className="help-link" onClick={askLeave}>Start page</button>
+    </section>}
+
+    {leaving && <section className="confirm">
+      <div className="popup">
+        <h2>Leave this game?</h2>
+        <p>Are you sure you want to exit? This match will end and you will go back to the start page.</p>
+        <button onClick={goHome}>Yes, leave</button>
+        <button className="help-link" onClick={() => setLeaving(false)}>Keep playing</button>
+      </div>
     </section>}
   </main>
 }

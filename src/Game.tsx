@@ -2,15 +2,20 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { BallCollider, CuboidCollider, Physics, RapierRigidBody, RigidBody, useBeforePhysicsStep } from '@react-three/rapier'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { C, PLAYERS } from './config'
+import { C, CPU_AIM, Difficulty } from './config'
 import { view } from './input'
 import { hit, roll } from './sound'
 import { rand } from './Scenery'
 import brickUrl from './brick.jpg?inline'
 
 export type Flick = { dx: number; dz: number; speed: number; lift: boolean; spin: number }
+export type Player = { name: string; color: string; startX: number }
 type Props = {
   turn: number
+  players: Player[]
+  cpu: boolean
+  cpuPlay: boolean
+  difficulty: Difficulty
   flick: React.MutableRefObject<Flick | null>
   onMoving: () => void
   onStopped: (scored: boolean, closest: number) => void
@@ -70,10 +75,10 @@ function Gate() {
     </RigidBody>)}</>
 }
 
-function World({ turn, flick, onMoving, onStopped, onRange }: Props) {
+function World({ turn, players, cpu, cpuPlay, difficulty, flick, onMoving, onStopped, onRange }: Props) {
   const wasClose = useRef(false)
   // speeds just before each physics step, to judge how hard a knock was
-  const before = useRef(PLAYERS.map(() => new THREE.Vector3()))
+  const before = useRef([new THREE.Vector3(), new THREE.Vector3()])
   const bodies = useRef<(RapierRigidBody | null)[]>([])
   const s = useRef({ rolling: false, still: 0, time: 0, scored: false, prev: new THREE.Vector3(), spin: 0 })
   const dots = useRef<(THREE.Mesh | null)[]>([])
@@ -86,6 +91,39 @@ function World({ turn, flick, onMoving, onStopped, onRange }: Props) {
     const p = bodies.current[turn]?.translation()
     if (p) view.yaw = Math.atan2(p.x, p.z)
   }, [turn])
+
+  // Shoot whenever the computer's turn is ready, including a second shot in a row.
+  useEffect(() => {
+    if (!cpuPlay) return
+    const id = window.setTimeout(() => {
+      const me = bodies.current[1]
+      if (!me || s.current.rolling || flick.current) return
+      const p = me.translation()
+      const aim = CPU_AIM[difficulty]
+      const dist = Math.hypot(p.x, p.z)
+      const behind = p.z <= 0.5
+      const miss = Math.random() < aim.miss
+      const side = Math.random() < 0.5 ? -1 : 1
+      // A miss aims beside the gap. The opening is only 0.3 wide, so 0.15 past either brick is already out.
+      const gateX = behind
+        ? Math.sign(p.x || 1) * (difficulty === 'hard' ? 1.25 : 1.6)
+        : miss
+          ? side * (C.gap / 2 + 0.22 + Math.random() * aim.wide)
+          : (Math.random() - 0.5) * (difficulty === 'hard' ? 0.06 : 0.12)
+      let dx = gateX - p.x + (Math.random() - 0.5) * aim.wobble
+      let dz = (behind ? 1.3 : 0) - p.z + (Math.random() - 0.5) * aim.wobble
+      const len = Math.hypot(dx, dz) || 1
+      const power = aim.powerMin + Math.random() * (aim.powerMax - aim.powerMin)
+      const spin = aim.spin && !behind && dist < C.spinRange ? (p.x > 0.04 ? 1 : p.x < -0.04 ? -1 : 0) : 0
+      flick.current = {
+        dx: dx / len, dz: dz / len,
+        speed: Math.min(C.maxSpeed, Math.max(1.6, dist * 0.95 * power)),
+        lift: p.z > 6.5 && Math.random() < (difficulty === 'hard' ? 0.4 : difficulty === 'medium' ? 0.2 : 0.05),
+        spin,
+      }
+    }, 900)
+    return () => window.clearTimeout(id)
+  }, [cpuPlay, flick, difficulty])
 
   useBeforePhysicsStep(world => {
     const dt = world.timestep
@@ -233,11 +271,11 @@ function World({ turn, flick, onMoving, onStopped, onRange }: Props) {
         <sphereGeometry args={[0.016, 8, 8]} />
         <meshBasicMaterial color="#fff4df" />
       </mesh>)}
-    {PLAYERS.map((pl, i) =>
-      <RigidBody key={pl.name} ref={b => { bodies.current[i] = b }} colliders={false} ccd canSleep={false}
+    {players.map((pl, i) =>
+      <RigidBody key={i} ref={b => { bodies.current[i] = b }} colliders={false} ccd canSleep={false}
         position={[pl.startX, C.marbleRadius, C.startZ]}>
         <BallCollider args={[C.marbleRadius]} restitution={C.restitution} friction={C.friction} />
-        {/* clear green glass with a coloured cat's eye inside */}
+        {/* clear glass with a coloured cat's eye inside */}
         <mesh castShadow>
           <sphereGeometry args={[C.marbleRadius, 32, 32]} />
           <meshPhysicalMaterial color={pl.color} transparent opacity={0.45} roughness={0.01} clearcoat={1} envMapIntensity={3} />
