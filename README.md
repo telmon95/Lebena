@@ -1,5 +1,7 @@
 # LEBENA 0.7
 
+Play it here: https://telmon95.github.io/Lebena/
+
     npm install
     npm run dev
 
