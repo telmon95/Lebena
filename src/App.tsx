@@ -4,7 +4,7 @@ import { ACESFilmicToneMapping } from 'three'
 import { C, Difficulty, MARBLES, SEATS } from './config'
 import Game, { Flick, Player } from './Game'
 import { view } from './input'
-import { audio, unlock } from './sound'
+import { audio, syncMute, unlock } from './sound'
 import Scenery from './Scenery'
 import { track } from './stats'
 
@@ -28,6 +28,7 @@ export default function App() {
   const [draw, setDraw] = useState(false)
   const [throwOn, setThrowOn] = useState(false)
   const [top, setTop] = useState(false)
+  const [cam, setCam] = useState<'play' | 'top' | 'yard'>('play')
   const [power, setPower] = useState(0)
   const [note, setNote] = useState('')
   const [close, setClose] = useState(false)
@@ -57,7 +58,7 @@ export default function App() {
 
   // Screen direction -> ground direction, based on where the camera faces.
   function toGround(x: number, y: number) {
-    if (view.top) return { dx: x, dz: y }
+    if (view.cam !== 'play') return { dx: x, dz: y }
     const sin = Math.sin(view.yaw), cos = Math.cos(view.yaw)
     return { dx: x * cos + y * sin, dz: -x * sin + y * cos }
   }
@@ -118,7 +119,16 @@ export default function App() {
 
   function chooseSpin(v: number) { view.spin = v; setSpin(v) }
 
-  function setView(isTop: boolean) { view.top = isTop; setTop(isTop) }
+  function setView(next: 'play' | 'top' | 'yard') {
+    view.cam = next
+    view.top = next !== 'play'
+    setCam(next)
+    setTop(next !== 'play')
+  }
+
+  function cycleView() {
+    setView(cam === 'play' ? 'top' : cam === 'top' ? 'yard' : 'play')
+  }
 
   function onMoving() {
     setMoving(true)
@@ -166,7 +176,7 @@ export default function App() {
   }
 
   function restart() {
-    view.yaw = 0; view.zoom = 1; setView(false)
+    view.yaw = 0; view.zoom = 1; setView('play')
     flick.current = null
     setNote('')
     setOpener(null); setDraw(false)
@@ -243,9 +253,9 @@ export default function App() {
     <div className="stage" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onWheel={e => { view.zoom = Math.min(2.5, Math.max(0.5, view.zoom * (1 + e.deltaY * 0.001))) }}>
       <Canvas shadows="soft" dpr={[1, 2]} camera={{ fov: 40, position: [0, 2, 6] }} gl={{ antialias: true, toneMapping: ACESFilmicToneMapping }}>
-        <fog attach="fog" args={['#f0b873', 16, 48]} />
+        <fog attach="fog" args={['#d7b76c', 24, 86]} />
         <hemisphereLight args={['#ffe9c4', '#8a4a28', 1.1]} />
-        <directionalLight position={[9, 8, 3]} intensity={3} color="#ffd9a0" castShadow shadow-mapSize={[2048, 2048]}
+        <directionalLight position={[9, 8, 3]} intensity={3} color="#f0d7a0" castShadow shadow-mapSize={[2048, 2048]}
           shadow-camera-left={-11} shadow-camera-right={11} shadow-camera-top={11} shadow-camera-bottom={-11}
           shadow-bias={-0.0004} shadow-normalBias={0.02} />
         <Scenery />
@@ -274,9 +284,9 @@ export default function App() {
 
     <footer>
       <div>
-        <button onClick={() => setView(!top)}>{top ? 'Play view' : 'Top view'}</button>
+        <button onClick={cycleView}>{cam === 'play' ? 'Top view' : cam === 'top' ? 'Yard view' : 'Play view'}</button>
         <button onClick={fullScreen}>Full screen</button>
-        <button onClick={() => { audio.muted = !muted; setMuted(!muted); unlock() }}>{muted ? '🔇' : '🔊'}</button>
+        <button onClick={() => { audio.muted = !muted; setMuted(!muted); unlock(); syncMute() }}>{muted ? '🔇' : '🔊'}</button>
         <button onClick={() => { track('click-help', 'Opened help'); setHelp(true) }}>Help</button>
       </div>
       <p>{note || (moving ? '' : cpuTurn ? 'Computer is aiming…' : 'Flick from your marble · drag to look around')}</p>
@@ -325,7 +335,7 @@ export default function App() {
         <li>Lebena brings Di'ali to the phone. The game is the same childhood contest: flick a marble through a brick gate, with friends, outdoors, and a little friendly rivalry.</li>
         <li>Choose Two players on one phone, or Play computer. Against the computer, pick Easy, Medium, or Hard. Easy misses often. Hard aims and keeps playing through the match. Each side uses a different marble. You start, then turns alternate. If the computer is closer after the opening shots, it plays first.</li>
         <li>Flick: swipe starting on your marble. A faster swipe hits harder.</li>
-        <li>Look around: drag anywhere else. Pinch to zoom. Use Top view to see the yard.</li>
+        <li>Look around: drag anywhere else to turn a full circle. Pinch to zoom. Top view looks straight down. Yard view pulls back to show the houses, taxi, cars, street seller, and kids playing soccer.</li>
         <li>Throw is only for the opening shot. It lifts the marble over the ground.</li>
         <li>A full-power flick makes the marble jump.</li>
         <li>Near the gate, Spin bends the shot left or right.</li>

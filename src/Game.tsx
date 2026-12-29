@@ -236,20 +236,43 @@ function World({ turn, players, cpu, cpuPlay, difficulty, flick, onMoving, onSto
       const q = b?.translation(), w = b?.linvel()
       return q && w && q.y < C.marbleRadius + 0.02 ? Math.hypot(w.x, w.z) : 0
     }))
-    roll(speed > 0.15 ? speed : 0)
+    roll(rolling && speed > 0.15 ? speed : 0)
     const k = 1 - Math.exp(-6 * Math.min(delta, 0.1))
     target.current.lerp(new THREE.Vector3(p.x, p.y, p.z), k)
     const t = target.current
     let pos: THREE.Vector3, look: THREE.Vector3
-    if (view.top) {
-      pos = new THREE.Vector3(0, 9 * view.zoom, 0.01)
-      look = new THREE.Vector3()
+    if (view.cam === 'top') {
+      // Keep the gate, start line, and both marbles inside the open band between the header and footer.
+      camera.up.set(0, 0, -1)
+      const persp = camera as THREE.PerspectiveCamera
+      const vHalf = Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2)
+      const aspect = size.width / Math.max(1, size.height)
+      const portrait = aspect < 1
+      const topPad = 0.16
+      const botPad = portrait ? 0.28 : 0.18
+      const usable = 1 - topPad - botPad
+      const zMin = -1.4
+      const zMax = C.startZ + 0.9
+      const halfZ = (zMax - zMin) / (2 * usable)
+      let height = halfZ / vHalf
+      const hHalf = Math.atan(vHalf * aspect)
+      height = Math.max(height, 2.4 / Math.tan(hHalf))
+      height *= view.zoom
+      const lookZ = zMin + height * vHalf * (1 - 2 * topPad)
+      pos = new THREE.Vector3(0, height, lookZ)
+      look = new THREE.Vector3(0, 0, lookZ)
+    } else if (view.cam === 'yard') {
+      camera.up.set(0, 1, 0)
+      // Wide neighbourhood view: houses, taxi, cars, seller, soccer, and the streets behind.
+      pos = new THREE.Vector3(0, 14.2 * view.zoom, 27.6 * view.zoom)
+      look = new THREE.Vector3(0, 0.4, -3.2)
     } else {
-      // Farther from the gate = camera pulls back.
+      camera.up.set(0, 1, 0)
+      // Farther from the gate = camera pulls back, and a little higher so the yard stays readable.
       const far = Math.hypot(t.x, t.z)
-      const back = (0.55 + far * 0.2) * view.zoom * (size.width < size.height ? 1.8 : 1)
+      const back = (0.85 + far * 0.22) * view.zoom * (size.width < size.height ? 1.8 : 1)
       const fwd = new THREE.Vector3(-Math.sin(view.yaw), 0, -Math.cos(view.yaw))
-      pos = t.clone().addScaledVector(fwd, -back).add(new THREE.Vector3(0, 0.2 + back * 0.46, 0))
+      pos = t.clone().addScaledVector(fwd, -back).add(new THREE.Vector3(0, 0.35 + back * 0.5, 0))
       look = t.clone().addScaledVector(fwd, 0.35 + far * 0.3)
     }
     camera.position.lerp(pos, k)

@@ -4,6 +4,8 @@ let noise: AudioBuffer
 let rollGain: GainNode
 export const audio = { muted: false }
 
+export function syncMute() {}
+
 // Browsers only allow sound after a tap, so call this from one.
 export function unlock() {
   try {
@@ -12,10 +14,10 @@ export function unlock() {
       noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
       const d = noise.getChannelData(0)
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
-      // the scrape of a marble rolling on hard earth
+      // dull scrape of a marble on earth, kept low so it does not hiss like water
       const src = ctx.createBufferSource(), filter = ctx.createBiquadFilter()
       src.buffer = noise; src.loop = true
-      filter.type = 'bandpass'; filter.frequency.value = 650; filter.Q.value = 0.8
+      filter.type = 'lowpass'; filter.frequency.value = 280; filter.Q.value = 0.7
       rollGain = ctx.createGain(); rollGain.gain.value = 0
       src.connect(filter).connect(rollGain).connect(ctx.destination)
       src.start()
@@ -50,5 +52,7 @@ export function hit(what: 'marble' | 'brick' | 'ground', strength: number) {
 }
 
 export function roll(speed: number) {
-  if (ctx) rollGain.gain.setTargetAtTime(audio.muted ? 0 : Math.min(0.12, speed * 0.02), ctx.currentTime, 0.05)
+  if (!ctx) return
+  const next = audio.muted || speed <= 0 ? 0 : Math.min(0.022, speed * 0.004)
+  rollGain.gain.setTargetAtTime(next, ctx.currentTime, next === 0 ? 0.03 : 0.05)
 }

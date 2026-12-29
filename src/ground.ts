@@ -38,12 +38,12 @@ export function groundColour(size: number) {
     const x = (i / n - 0.5) * size, z = (j / n - 0.5) * size
     const big = noise(x * 0.35 + 40, z * 0.35 + 40), mid = noise(x * 1.3, z * 1.3), small = noise(x * 5, z * 5)
     const r = Math.hypot(x, z)
-    let c = mix([128, 78, 49], [170, 114, 74], clamp((big - 0.3) * 2 + (mid - 0.5) * 0.7))
+    let c = mix([150, 112, 78], [186, 148, 108], clamp((big - 0.3) * 2 + (mid - 0.5) * 0.7))
     const worn = clamp(1 - r / 6) * 0.7 + clamp((noise(x * 0.8 + 9, z * 0.8) - 0.55) * 3) * 0.5
-    c = mix(c, [184, 138, 99], clamp(worn))
-    c = mix(c, [99, 61, 41], clamp((noise(x * 0.6 + 70, z * 0.6) - 0.62) * 3))
+    c = mix(c, [201, 182, 154], clamp(worn))
+    c = mix(c, [122, 86, 58], clamp((noise(x * 0.6 + 70, z * 0.6) - 0.62) * 3))
     const grass = clamp((r - C.grassStart + (mid - 0.5) * 3 + (small - 0.5) * 1.5) / 1.8)
-    c = mix(c, mix([112, 104, 49], [146, 130, 66], small), grass)
+    c = mix(c, mix([99, 123, 92], [122, 138, 88], small), grass)
     const s = 0.9 + small * 0.2
     data.set([c[0] * s, c[1] * s, c[2] * s, 255], (j * n + i) * 4)
   }
